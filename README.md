@@ -6,11 +6,11 @@ A program for Windows. It makes qBittorrent download torrents only through Winds
 
 Torrents go through the VPN, and the rest of your internet works as usual. Windscribe has Split Tunneling in Inclusive mode for this.
 
-But the Windscribe port for torrents lasts 7 days, then you have to change it by hand. And after a VPN drop qBittorrent may stop downloading.
+But the Windscribe port for torrents (Ephemeral Port Forwarding) lasts 7 days, then you have to change it by hand. And after a VPN drop qBittorrent may stop downloading.
 
 The program takes care of this:
 
-- Renews the port.
+- Renews the port and sets it in qBittorrent.
 - Restores the connection after a VPN drop.
 - Starts qBittorrent when the VPN connects.
 - Keeps torrents from going around the VPN.
@@ -50,11 +50,11 @@ To remove: run `uninstall.bat`. qBittorrent and your torrents stay.
 
 Торренты идут через VPN, а остальной интернет работает как обычно. Для этого в Windscribe есть Split Tunneling, режим Inclusive.
 
-Но порт для торрентов в Windscribe живёт 7 дней, потом его надо менять вручную. А после обрыва VPN qBittorrent может перестать качать.
+Но порт для торрентов в Windscribe (проброс портов, Ephemeral Port Forwarding) живёт 7 дней, потом его надо менять вручную. А после обрыва VPN qBittorrent может перестать качать.
 
 Программа следит за этим сама:
 
-- Обновляет порт.
+- Обновляет порт и ставит его в qBittorrent.
 - Восстанавливает связь после обрыва VPN.
 - Запускает qBittorrent, когда VPN подключился.
 - Не даёт торрентам идти мимо VPN.
