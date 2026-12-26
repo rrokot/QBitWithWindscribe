@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Lint
+        shell: pwsh
+        run: |
+          $issues = Invoke-ScriptAnalyzer -Path . -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
+          $issues | Format-Table -AutoSize
+          if ($issues) { exit 1 }
+      - name: Test
+        shell: powershell
+        run: |
+          Import-Module Pester -MaximumVersion 3.99
+          $result = Invoke-Pester -Script ./tests -PassThru
+          if ($result.FailedCount -or -not $result.PassedCount) { exit 1 }

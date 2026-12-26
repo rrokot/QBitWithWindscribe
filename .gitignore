@@ -1,0 +1,11 @@
+*.dat
+*.log
+*.log.old
+*.bak
+*.tmp
+*.ini
+/config.json
+*port.txt
+*status.txt
+*autostart.txt
+.idea/
