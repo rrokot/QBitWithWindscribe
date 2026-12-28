@@ -10,6 +10,38 @@ InModuleScope QBitWindscribe {
         $config
     }
 
+    Describe 'Windscribe status' {
+        It 'reads a completed status check' {
+            (Get-WindscribeStatus $env:ComSpec '/d /c echo Connection: Connected').Trim() | Should Be 'Connection: Connected'
+        }
+        It 'ignores partial output when the check hangs' {
+            Get-WindscribeStatus $env:ComSpec '/d /c "echo Connection: Connected & for /L %i in (1,1,10000000) do @rem"' 150 | Should BeNullOrEmpty
+        }
+        It 'waits for the desktop app before calling the CLI' {
+            Mock Get-WindscribeProcess { }
+            Mock Get-WindscribeStatus { 'Connection: Connected' }
+            Test-WindscribeConnected (New-TestConfig) | Should Be $false
+            Assert-MockCalled Get-WindscribeStatus -Times 0 -Exactly -Scope It
+        }
+        It 'waits for the adapter before querying the app' {
+            Mock Get-NetAdapter { [pscustomobject]@{ Status = 'Down' } }
+            Mock Get-WindscribeProcess { $true }
+            Mock Get-WindscribeStatus { 'Connection: Connected' }
+            Get-WindscribeInterface (New-TestConfig) | Should BeNullOrEmpty
+            Assert-MockCalled Get-WindscribeStatus -Times 0 -Exactly -Scope It
+        }
+        It 'detects the connection after the desktop app starts' {
+            Mock Get-WindscribeProcess { $true }
+            Mock Get-WindscribeStatus { 'Connection: Connected' }
+            Test-WindscribeConnected (New-TestConfig) | Should Be $true
+        }
+        It 'requires a connected status' {
+            Mock Get-WindscribeProcess { $true }
+            Mock Get-WindscribeStatus { 'Connection: Disconnected' }
+            Test-WindscribeConnected (New-TestConfig) | Should Be $false
+        }
+    }
+
     Describe 'Get-QbwConfig' {
         It 'overrides defaults and expands variables' {
             $root = (New-TestConfig).Root

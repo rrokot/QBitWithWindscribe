@@ -268,8 +268,36 @@ function Invoke-WindscribeCli($Config, [string[]]$Arguments) {
     try { & $Config.WindscribeCli @Arguments 2>$null | Out-String } finally { $ErrorActionPreference = $previousPreference }
 }
 
+function Get-WindscribeStatus([string]$Path, [string]$Arguments = 'status', [int]$TimeoutMs = 10000) {
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo.FileName = $Path
+    $process.StartInfo.Arguments = $Arguments
+    $process.StartInfo.UseShellExecute = $false
+    $process.StartInfo.CreateNoWindow = $true
+    $process.StartInfo.RedirectStandardOutput = $true
+    $process.StartInfo.RedirectStandardError = $true
+    try {
+        $null = $process.Start()
+        $output = $process.StandardOutput.ReadToEndAsync()
+        $null = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit($TimeoutMs)) {
+            if (-not $process.HasExited) { $process.Kill() }
+            return
+        }
+        if ($process.ExitCode -eq 0 -and $output.Wait($TimeoutMs)) { $output.Result }
+    } finally {
+        $process.Dispose()
+    }
+}
+
+function Get-WindscribeProcess {
+    $currentSessionId = (Get-Process -Id $PID).SessionId
+    Get-Process -Name 'Windscribe' -ErrorAction SilentlyContinue | Where-Object SessionId -eq $currentSessionId
+}
+
 function Test-WindscribeConnected($Config) {
-    (Invoke-WindscribeCli $Config @('status')) -match '(?m)^Connection:\s+Connected'
+    if (-not (Get-WindscribeProcess)) { return $false }
+    (Get-WindscribeStatus $Config.WindscribeCli) -match '(?m)^Connection:\s+Connected\b'
 }
 
 function Get-QtInterfaceName($Adapter) {
@@ -282,10 +310,9 @@ function Get-QtInterfaceName($Adapter) {
 }
 
 function Get-WindscribeInterface($Config) {
-    if (-not (Test-WindscribeConnected $Config)) { return }
     $adapter = Get-NetAdapter -Name $Config.AdapterName -ErrorAction SilentlyContinue |
         Where-Object Status -eq 'Up' | Select-Object -First 1
-    if (-not $adapter) { return }
+    if (-not $adapter -or -not (Test-WindscribeConnected $Config)) { return }
     [pscustomobject]@{ Name = Get-QtInterfaceName $adapter; Alias = $adapter.Name }
 }
 

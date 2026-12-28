@@ -40,6 +40,7 @@ function Get-ConnectionStatus {
 }
 
 function Wait-ForWindscribe {
+    Write-QbwLog $config 'start' 'Checking the Windscribe connection.'
     $interface = Get-WindscribeInterface $config
     if (-not $interface) { Write-QbwLog $config 'start' 'Waiting for Windscribe to connect.' }
     while (-not $interface) {
