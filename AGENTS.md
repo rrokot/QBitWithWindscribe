@@ -10,7 +10,7 @@ Only what the code, tests and file layout do not show. Keep it that way.
 - Never send users to a command line. They double-click `.bat` files.
 - Show no window unless the user has to act or must know the result.
 - Commit only when the user asks.
-- Never commit tokens, logs, `config.json`, real forwarded ports or personal paths.
+- Never commit tokens, logs, real forwarded ports or personal paths.
 
 ## Working on this computer
 
@@ -25,6 +25,7 @@ Only what the code, tests and file layout do not show. Keep it that way.
 - Windows PowerShell 5.1 garbles non-ASCII text in files without a BOM, so scripts stay ASCII-only.
 - Started from PowerShell 7, 5.1 inherits a `PSModulePath` that breaks its built-in modules. The `.bat` files clear it.
 - `conhost.exe --headless` hides the console but loses the exit code, so tasks report failures through the log and a notification.
+- Both installers record their folder in the registry. The Windscribe key name is a fixed id from its open-source installer.
 - qBittorrent expects the Qt interface name, such as `iftype53_32769`, not the adapter name.
 - After a VPN reconnect qBittorrent can stay at zero DHT nodes until DHT is switched off and on.
 - Network event 10000 fires on every VPN reconnect, about ten times a day. The repair must stay silent when nothing is wrong and must not call the Windscribe API. Its task queues runs, because a stopped run could leave DHT off.

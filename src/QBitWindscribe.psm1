@@ -5,10 +5,13 @@ $script:WindscribeLoginPage = 'https://windscribe.com/lazy'
 $script:WebSessionType = 1
 $script:LoginCodeNotLinkedError = 1351
 $script:PortLifetime = [timespan]::FromDays(7)
+$script:ConnectionChangeTimeoutMs = 60000
 $script:LogSizeLimit = 512KB
 $script:LocalWebUiUser = 'local-script'
 $script:QBittorrentExitTimeout = [timespan]::FromSeconds(20)
 $script:QBittorrentApiTimeoutSeconds = 5
+$script:QBittorrentRegistryKey = 'HKLM:\SOFTWARE\qBittorrent'
+$script:WindscribeRegistryKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{fa690e90-ddb0-4f0c-b3f1-136c084e5fc7}_is1'
 $script:Utf8WithoutBom = New-Object System.Text.UTF8Encoding $false
 $script:HttpClient = $null
 
@@ -19,32 +22,24 @@ public static extern uint ConvertInterfaceLuidToNameW(ref ulong luid, StringBuil
 '@
 }
 
+function Get-InstallFolder([string]$RegistryKey, [string]$DefaultFolder) {
+    $recordedFolder = (Get-ItemProperty -LiteralPath $RegistryKey -ErrorAction SilentlyContinue).InstallLocation
+    if ($recordedFolder) { $recordedFolder } else { $DefaultFolder }
+}
+
 function Get-QbwConfig([string]$Root) {
-    $config = [ordered]@{
-        QBittorrentPath  = '%ProgramFiles%\qBittorrent\qbittorrent.exe'
-        ProfilePath      = '%APPDATA%\qBittorrent\qBittorrent.ini'
-        WindscribeCli    = '%ProgramFiles%\Windscribe\windscribe-cli.exe'
+    [pscustomobject]@{
+        QBittorrentPath  = [IO.Path]::Combine((Get-InstallFolder $script:QBittorrentRegistryKey "$env:ProgramFiles\qBittorrent"), 'qbittorrent.exe')
+        ProfilePath      = "$env:APPDATA\qBittorrent\qBittorrent.ini"
+        WindscribeCli    = [IO.Path]::Combine((Get-InstallFolder $script:WindscribeRegistryKey "$env:ProgramFiles\Windscribe"), 'windscribe-cli.exe')
         AdapterName      = 'Windscribe*'
         WebUiPort        = 8089
         RenewBeforeHours = 24
         RetryMinutes     = 15
-        Notifications    = $true
+        Root             = $Root
+        PortPath         = Join-Path $Root 'windscribe-port.txt'
+        TokenPath        = Join-Path $Root 'windscribe-session.dat'
     }
-    $path = Join-Path $Root 'config.json'
-    if (Test-Path -LiteralPath $path) {
-        $custom = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
-        foreach ($property in $custom.PSObject.Properties) {
-            if (-not $config.Contains($property.Name)) { throw "Unknown setting '$($property.Name)' in config.json." }
-            $config[$property.Name] = $property.Value
-        }
-    }
-    foreach ($key in 'QBittorrentPath', 'ProfilePath', 'WindscribeCli') {
-        $config[$key] = [Environment]::ExpandEnvironmentVariables($config[$key])
-    }
-    $config.Root = $Root
-    $config.PortPath = Join-Path $Root 'windscribe-port.txt'
-    $config.TokenPath = Join-Path $Root 'windscribe-session.dat'
-    [pscustomobject]$config
 }
 
 function Write-QbwLog($Config, [string]$Name, [string]$Message) {
@@ -56,7 +51,6 @@ function Write-QbwLog($Config, [string]$Name, [string]$Message) {
 }
 
 function Show-QbwNotification($Config, [string]$Title, [string]$Message) {
-    if (-not $Config.Notifications) { return }
     try {
         [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
         [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime] | Out-Null
@@ -262,13 +256,7 @@ function Test-SavedPortExpired($Config) {
     $age -gt $script:PortLifetime
 }
 
-function Invoke-WindscribeCli($Config, [string[]]$Arguments) {
-    $previousPreference = $ErrorActionPreference
-    $ErrorActionPreference = 'SilentlyContinue'
-    try { & $Config.WindscribeCli @Arguments 2>$null | Out-String } finally { $ErrorActionPreference = $previousPreference }
-}
-
-function Get-WindscribeStatus([string]$Path, [string]$Arguments = 'status', [int]$TimeoutMs = 10000) {
+function Invoke-WindscribeCli([string]$Path, [string]$Arguments, [int]$TimeoutMs = 10000) {
     $process = New-Object System.Diagnostics.Process
     $process.StartInfo.FileName = $Path
     $process.StartInfo.Arguments = $Arguments
@@ -297,7 +285,7 @@ function Get-WindscribeProcess {
 
 function Test-WindscribeConnected($Config) {
     if (-not (Get-WindscribeProcess)) { return $false }
-    (Get-WindscribeStatus $Config.WindscribeCli) -match '(?m)^Connection:\s+Connected\b'
+    (Invoke-WindscribeCli $Config.WindscribeCli 'status') -match '(?m)^Connection:\s+Connected\b'
 }
 
 function Get-QtInterfaceName($Adapter) {
@@ -327,9 +315,9 @@ function Wait-WindscribeInterface($Config, [timespan]$Timeout, [int]$PollSeconds
 
 function Restart-WindscribeConnection($Config) {
     if (-not (Test-WindscribeConnected $Config)) { return }
-    Invoke-WindscribeCli $Config @('disconnect') | Out-Null
+    Invoke-WindscribeCli $Config.WindscribeCli 'disconnect' $script:ConnectionChangeTimeoutMs | Out-Null
     Start-Sleep -Seconds 3
-    Invoke-WindscribeCli $Config @('connect') | Out-Null
+    Invoke-WindscribeCli $Config.WindscribeCli 'connect' $script:ConnectionChangeTimeoutMs | Out-Null
     if (-not (Wait-WindscribeInterface $Config -Timeout ([timespan]::FromSeconds(60)) -PollSeconds 2)) {
         throw 'Windscribe did not reconnect after the port change.'
     }
@@ -454,38 +442,25 @@ function Wait-BrowserLogin($Config, $Login) {
     $false
 }
 
-function Select-FirstValue([object[]]$Candidates) {
-    $Candidates | Where-Object { $_ } | Select-Object -First 1
-}
-
-function ConvertFrom-UnixTimestamp([double]$Timestamp) {
-    $isInMilliseconds = $Timestamp -gt 1e12
-    $seconds = if ($isInMilliseconds) { $Timestamp / 1000 } else { $Timestamp }
-    [DateTimeOffset]::FromUnixTimeSeconds([long]$seconds).LocalDateTime
-}
-
 function Get-WindscribePort([string]$Token) {
-    $data = (Invoke-WindscribeApi 'GET' '/EphPortForwarding' -Token $Token).data
-    $entry = Select-FirstValue $data.epf, @($data.ports)[0], @($data.port_forwards)[0]
-    if (-not $entry) { return }
-    $external = [int](Select-FirstValue $entry.ext, $entry.external_port, $entry.ext_port)
+    $port = (Invoke-WindscribeApi 'GET' '/EphPortForwarding' -Token $Token).data.epf
+    if (-not $port) { return }
     [pscustomobject]@{
-        Id       = Select-FirstValue $entry.id, $external
-        External = $external
-        Internal = [int](Select-FirstValue $entry.int, $entry.internal_port, $entry.int_port)
-        Expires  = if ($entry.start_ts) { (ConvertFrom-UnixTimestamp $entry.start_ts) + $script:PortLifetime }
+        External = [int]$port.ext
+        Internal = [int]$port.int
+        Expires  = [DateTimeOffset]::FromUnixTimeSeconds($port.start_ts).LocalDateTime + $script:PortLifetime
     }
 }
 
 function Test-RenewalNeeded($Port, [double]$RenewBeforeHours) {
     if (-not $Port) { return $true }
     $portsDiffer = $Port.External -ne $Port.Internal
-    $expiresSoon = $Port.Expires -and ($Port.Expires - (Get-Date)).TotalHours -lt $RenewBeforeHours
-    [bool]($portsDiffer -or $expiresSoon)
+    $expiresSoon = ($Port.Expires - (Get-Date)).TotalHours -lt $RenewBeforeHours
+    $portsDiffer -or $expiresSoon
 }
 
 function Request-NewWindscribePort([string]$Token, $CurrentPort) {
-    if ($CurrentPort) { Invoke-WindscribeApi 'DELETE' '/EphPortForwarding' -Form @{ id = $CurrentPort.Id } -Token $Token | Out-Null }
+    if ($CurrentPort) { Invoke-WindscribeApi 'DELETE' '/EphPortForwarding' -Form @{ id = $CurrentPort.External } -Token $Token | Out-Null }
     Invoke-WindscribeApi 'POST' '/EphPortForwarding' -Form @{} -Token $Token | Out-Null
     $newPort = Get-WindscribePort $Token
     if (-not $newPort) { throw 'Windscribe did not provide a port.' }
@@ -555,7 +530,7 @@ function Repair-Connection($Config) {
 
 function Format-PortSummary($Port, [bool]$IsNew, [string]$SyncResult) {
     $label = if ($IsNew) { 'New port' } else { 'Port' }
-    $expires = if ($Port.Expires) { $Port.Expires.ToString('yyyy-MM-dd HH:mm') } else { 'an unknown date' }
+    $expires = $Port.Expires.ToString('yyyy-MM-dd HH:mm')
     "$label $($Port.Internal) is valid until $expires, $SyncResult."
 }
 

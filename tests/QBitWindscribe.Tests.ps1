@@ -6,55 +6,54 @@ InModuleScope QBitWindscribe {
         New-Item -ItemType Directory -Path $root | Out-Null
         $config = Get-QbwConfig $root
         $config.ProfilePath = Join-Path $root 'qBittorrent.ini'
-        $config.Notifications = $false
         $config
     }
 
-    Describe 'Windscribe status' {
+    Describe 'Windscribe command line' {
         It 'reads a completed status check' {
-            (Get-WindscribeStatus $env:ComSpec '/d /c echo Connection: Connected').Trim() | Should Be 'Connection: Connected'
+            (Invoke-WindscribeCli $env:ComSpec '/d /c echo Connection: Connected').Trim() | Should Be 'Connection: Connected'
         }
         It 'ignores partial output when the check hangs' {
-            Get-WindscribeStatus $env:ComSpec '/d /c "echo Connection: Connected & for /L %i in (1,1,10000000) do @rem"' 150 | Should BeNullOrEmpty
+            Invoke-WindscribeCli $env:ComSpec '/d /c "echo Connection: Connected & for /L %i in (1,1,10000000) do @rem"' 150 | Should BeNullOrEmpty
         }
         It 'waits for the desktop app before calling the CLI' {
             Mock Get-WindscribeProcess { }
-            Mock Get-WindscribeStatus { 'Connection: Connected' }
+            Mock Invoke-WindscribeCli { 'Connection: Connected' }
             Test-WindscribeConnected (New-TestConfig) | Should Be $false
-            Assert-MockCalled Get-WindscribeStatus -Times 0 -Exactly -Scope It
+            Assert-MockCalled Invoke-WindscribeCli -Times 0 -Exactly -Scope It
         }
         It 'waits for the adapter before querying the app' {
             Mock Get-NetAdapter { [pscustomobject]@{ Status = 'Down' } }
             Mock Get-WindscribeProcess { $true }
-            Mock Get-WindscribeStatus { 'Connection: Connected' }
+            Mock Invoke-WindscribeCli { 'Connection: Connected' }
             Get-WindscribeInterface (New-TestConfig) | Should BeNullOrEmpty
-            Assert-MockCalled Get-WindscribeStatus -Times 0 -Exactly -Scope It
+            Assert-MockCalled Invoke-WindscribeCli -Times 0 -Exactly -Scope It
         }
         It 'detects the connection after the desktop app starts' {
             Mock Get-WindscribeProcess { $true }
-            Mock Get-WindscribeStatus { 'Connection: Connected' }
+            Mock Invoke-WindscribeCli { 'Connection: Connected' }
             Test-WindscribeConnected (New-TestConfig) | Should Be $true
         }
         It 'requires a connected status' {
             Mock Get-WindscribeProcess { $true }
-            Mock Get-WindscribeStatus { 'Connection: Disconnected' }
+            Mock Invoke-WindscribeCli { 'Connection: Disconnected' }
             Test-WindscribeConnected (New-TestConfig) | Should Be $false
         }
     }
 
     Describe 'Get-QbwConfig' {
-        It 'overrides defaults and expands variables' {
-            $root = (New-TestConfig).Root
-            Set-Content (Join-Path $root 'config.json') '{"WebUiPort": 9000, "ProfilePath": "%SystemRoot%\\x.ini"}'
-            $config = Get-QbwConfig $root
-            $config.WebUiPort | Should Be 9000
-            $config.ProfilePath | Should Be "$env:SystemRoot\x.ini"
-            $config.RenewBeforeHours | Should Be 24
+        It 'falls back to the standard folders' {
+            Mock Get-ItemProperty { }
+            $config = Get-QbwConfig $TestDrive
+            $config.QBittorrentPath | Should Be "$env:ProgramFiles\qBittorrent\qbittorrent.exe"
+            $config.WindscribeCli | Should Be "$env:ProgramFiles\Windscribe\windscribe-cli.exe"
         }
-        It 'rejects unknown settings' {
-            $root = (New-TestConfig).Root
-            Set-Content (Join-Path $root 'config.json') '{"Typo": 1}'
-            { Get-QbwConfig $root } | Should Throw 'Typo'
+        It 'finds programs in the folders recorded by their installers' {
+            Mock Get-ItemProperty { [pscustomobject]@{ InstallLocation = 'Z:\My apps\qBittorrent' } } -ParameterFilter { $LiteralPath -eq $script:QBittorrentRegistryKey }
+            Mock Get-ItemProperty { [pscustomobject]@{ InstallLocation = 'Z:\Windscribe\' } } -ParameterFilter { $LiteralPath -eq $script:WindscribeRegistryKey }
+            $config = Get-QbwConfig $TestDrive
+            $config.QBittorrentPath | Should Be 'Z:\My apps\qBittorrent\qbittorrent.exe'
+            $config.WindscribeCli | Should Be 'Z:\Windscribe\windscribe-cli.exe'
         }
     }
 
@@ -231,19 +230,10 @@ InModuleScope QBitWindscribe {
 
     Describe 'Get-WindscribePort' {
         It 'reads the port and its expiry' {
-            Mock Invoke-WindscribeApi { [pscustomobject]@{ data = [pscustomobject]@{ epf = [pscustomobject]@{ ext = 5000; int = 5000; start_ts = 1700000000 } } } }
+            Mock Invoke-WindscribeApi { [pscustomobject]@{ data = [pscustomobject]@{ epf = [pscustomobject]@{ ext = 5000; int = 5000; start_ts = '1700000000' } } } }
             $port = Get-WindscribePort 'token'
             $port.Internal | Should Be 5000
-            $port.Id | Should Be 5000
-            $port.Expires | Should Be ([DateTimeOffset]::FromUnixTimeSeconds(1700604800).LocalDateTime)
-        }
-        It 'reads the alternative field names and a time in milliseconds' {
-            $entry = [pscustomobject]@{ id = 9; external_port = 5001; internal_port = 5002; start_ts = 1700000000000 }
-            Mock Invoke-WindscribeApi { [pscustomobject]@{ data = [pscustomobject]@{ ports = @($entry) } } }
-            $port = Get-WindscribePort 'token'
-            $port.Id | Should Be 9
-            $port.External | Should Be 5001
-            $port.Internal | Should Be 5002
+            $port.External | Should Be 5000
             $port.Expires | Should Be ([DateTimeOffset]::FromUnixTimeSeconds(1700604800).LocalDateTime)
         }
         It 'returns nothing when no port is set' {
@@ -259,7 +249,7 @@ InModuleScope QBitWindscribe {
         Mock Sync-QBittorrent { [pscustomobject]@{ Changed = $true; Text = 'synced' } }
 
         It 'keeps a valid port' {
-            Mock Get-WindscribePort { [pscustomobject]@{ Id = 1; External = 5000; Internal = 5000; Expires = (Get-Date).AddDays(3) } }
+            Mock Get-WindscribePort { [pscustomobject]@{ External = 5000; Internal = 5000; Expires = (Get-Date).AddDays(3) } }
             $config = New-TestConfig
             Invoke-PortRenewal $config | Should Match '^Port 5000'
             Get-SavedPort $config | Should Be 5000
@@ -267,7 +257,7 @@ InModuleScope QBitWindscribe {
             Assert-MockCalled Restart-WindscribeConnection -Times 0 -Exactly -Scope It
         }
         It 'replaces a port that expires soon' {
-            Mock Get-WindscribePort { [pscustomobject]@{ Id = 1; External = 5000; Internal = 5000; Expires = (Get-Date).AddHours(3) } }
+            Mock Get-WindscribePort { [pscustomobject]@{ External = 5000; Internal = 5000; Expires = (Get-Date).AddHours(3) } }
             Invoke-PortRenewal (New-TestConfig) | Should Match '^New port'
             Assert-MockCalled Invoke-WindscribeApi -Times 1 -Exactly -Scope It -ParameterFilter { $Method -eq 'DELETE' }
             Assert-MockCalled Invoke-WindscribeApi -Times 1 -Exactly -Scope It -ParameterFilter { $Method -eq 'POST' }

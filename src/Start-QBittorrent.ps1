@@ -1,6 +1,3 @@
-[CmdletBinding()]
-param([switch]$Check)
-
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'QBitWindscribe.psm1') -Force
 $config = Get-QbwConfig $PSScriptRoot
@@ -32,13 +29,6 @@ function Assert-RequiredFile {
     }
 }
 
-function Get-ConnectionStatus {
-    $interface = Get-WindscribeInterface $config
-    if (-not $interface) { throw 'Windscribe is not connected.' }
-    $port = Get-SavedPort $config
-    [pscustomobject]@{ Port = $port; Note = Get-PortDescription $port; Adapter = $interface.Alias; Interface = $interface.Name }
-}
-
 function Wait-ForWindscribe {
     Write-QbwLog $config 'start' 'Checking the Windscribe connection.'
     $interface = Get-WindscribeInterface $config
@@ -50,10 +40,6 @@ function Wait-ForWindscribe {
     $interface
 }
 
-if ($Check) {
-    Assert-RequiredFile
-    return Get-ConnectionStatus
-}
 try {
     Assert-RequiredFile
     Write-QbwLog $config 'start' (Start-BoundQBittorrent (Wait-ForWindscribe))

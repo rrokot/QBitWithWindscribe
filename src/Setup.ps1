@@ -12,7 +12,7 @@ $startTaskName = 'qBittorrent with Windscribe'
 $renewTaskName = 'Windscribe port renewal'
 $repairTaskName = 'Windscribe connection repair'
 $installedScripts = 'QBitWindscribe.psm1', 'Start-QBittorrent.ps1', 'Renew-WindscribePort.ps1', 'Repair-Connection.ps1'
-$dataFiles = 'config.json', 'windscribe-session.dat', 'windscribe-port.txt', 'start.log', 'start.log.old',
+$dataFiles = 'windscribe-session.dat', 'windscribe-port.txt', 'start.log', 'start.log.old',
     'renew.log', 'renew.log.old', 'repair.log', 'repair.log.old', 'notifications.log', 'notifications.log.old'
 
 function Show-Message([string]$Text, [string]$Icon = 'Information', [string]$Buttons = 'OK') {
