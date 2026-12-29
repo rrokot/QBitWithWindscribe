@@ -10,6 +10,7 @@ $script:LogSizeLimit = 512KB
 $script:LocalWebUiUser = 'local-script'
 $script:QBittorrentExitTimeout = [timespan]::FromSeconds(20)
 $script:QBittorrentApiTimeoutSeconds = 5
+$script:QBittorrentPathFile = 'qbittorrent-path.txt'
 $script:QBittorrentRegistryKey = 'HKLM:\SOFTWARE\qBittorrent'
 $script:WindscribeRegistryKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{fa690e90-ddb0-4f0c-b3f1-136c084e5fc7}_is1'
 $script:Utf8WithoutBom = New-Object System.Text.UTF8Encoding $false
@@ -27,10 +28,30 @@ function Get-InstallFolder([string]$RegistryKey, [string]$DefaultFolder) {
     if ($recordedFolder) { $recordedFolder } else { $DefaultFolder }
 }
 
+function Get-QBittorrentPath([string]$Root) {
+    $savedPath = Get-Content -LiteralPath (Join-Path $Root $script:QBittorrentPathFile) -Encoding UTF8 -ErrorAction SilentlyContinue
+    if ($savedPath -and (Test-Path -LiteralPath $savedPath)) { return $savedPath }
+    [IO.Path]::Combine((Get-InstallFolder $script:QBittorrentRegistryKey "$env:ProgramFiles\qBittorrent"), 'qbittorrent.exe')
+}
+
+function Get-QBittorrentProfilePath([string]$QBittorrentPath) {
+    $portableProfile = [IO.Path]::Combine([IO.Path]::GetDirectoryName($QBittorrentPath), 'profile')
+    if (Test-Path -LiteralPath $portableProfile -PathType Container) { return "$portableProfile\qBittorrent\config\qBittorrent.ini" }
+    "$env:APPDATA\qBittorrent\qBittorrent.ini"
+}
+
+function Save-RunningQBittorrentPath([string]$Root) {
+    $path = (Get-QBittorrentProcess | Select-Object -First 1).Path
+    if (-not $path) { return }
+    New-Item -ItemType Directory -Path $Root -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $Root $script:QBittorrentPathFile) -Value $path -Encoding UTF8
+}
+
 function Get-QbwConfig([string]$Root) {
+    $qBittorrentPath = Get-QBittorrentPath $Root
     [pscustomobject]@{
-        QBittorrentPath  = [IO.Path]::Combine((Get-InstallFolder $script:QBittorrentRegistryKey "$env:ProgramFiles\qBittorrent"), 'qbittorrent.exe')
-        ProfilePath      = "$env:APPDATA\qBittorrent\qBittorrent.ini"
+        QBittorrentPath  = $qBittorrentPath
+        ProfilePath      = Get-QBittorrentProfilePath $qBittorrentPath
         WindscribeCli    = [IO.Path]::Combine((Get-InstallFolder $script:WindscribeRegistryKey "$env:ProgramFiles\Windscribe"), 'windscribe-cli.exe')
         AdapterName      = 'Windscribe*'
         WebUiPort        = 8089
@@ -547,7 +568,7 @@ function Invoke-PortRenewal($Config, [switch]$Force) {
     Format-PortSummary $port $renew $syncResult.Text
 }
 
-Export-ModuleMember -Function Get-QbwConfig, Write-QbwLog, Show-QbwNotification, Set-QBittorrentProfile,
+Export-ModuleMember -Function Get-QbwConfig, Save-RunningQBittorrentPath, Write-QbwLog, Show-QbwNotification, Set-QBittorrentProfile,
     Get-SavedPort, Test-SavedPortExpired, Get-WindscribeInterface, Test-WindscribeConnected,
     Request-BrowserLogin, Wait-BrowserLogin, Test-LoginRejected, Test-RetryableError, Invoke-PortRenewal, Repair-Connection,
     Get-QBittorrentProcess, Test-QBittorrentConfigured, Stop-QBittorrent, Disable-QBittorrentAutostart, Disable-LocalWebUi

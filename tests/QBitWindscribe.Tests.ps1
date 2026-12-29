@@ -57,6 +57,31 @@ InModuleScope QBitWindscribe {
         }
     }
 
+    Describe 'Portable qBittorrent' {
+        $portableFolder = Join-Path $TestDrive ('portable ' + [char]0x0416)
+        $portablePath = Join-Path $portableFolder 'qbittorrent.exe'
+        New-Item -ItemType Directory (Join-Path $portableFolder 'profile') | Out-Null
+        Set-Content -LiteralPath $portablePath ''
+        Mock Get-QBittorrentProcess { [pscustomobject]@{ Path = $portablePath } }
+
+        It 'remembers the running copy and uses its own settings' {
+            $root = Join-Path $TestDrive 'remembered'
+            Save-RunningQBittorrentPath $root
+            $config = Get-QbwConfig $root
+            $config.QBittorrentPath | Should Be $portablePath
+            $config.ProfilePath | Should Be "$portableFolder\profile\qBittorrent\config\qBittorrent.ini"
+        }
+        It 'uses the common settings when the copy has no profile folder' {
+            Get-QBittorrentProfilePath 'Z:\unpacked\qbittorrent.exe' | Should Be "$env:APPDATA\qBittorrent\qBittorrent.ini"
+        }
+        It 'returns to the installed copy when the remembered one is gone' {
+            $root = (New-TestConfig).Root
+            Set-Content (Join-Path $root 'qbittorrent-path.txt') 'Z:\gone\qbittorrent.exe'
+            Mock Get-ItemProperty { [pscustomobject]@{ InstallLocation = 'Z:\installed' } }
+            Get-QBittorrentPath $root | Should Be 'Z:\installed\qbittorrent.exe'
+        }
+    }
+
     Describe 'Set-QBittorrentProfile' {
         It 'binds the interface, keeps other settings and makes one backup' {
             $config = New-TestConfig

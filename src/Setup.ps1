@@ -12,7 +12,7 @@ $startTaskName = 'qBittorrent with Windscribe'
 $renewTaskName = 'Windscribe port renewal'
 $repairTaskName = 'Windscribe connection repair'
 $installedScripts = 'QBitWindscribe.psm1', 'Start-QBittorrent.ps1', 'Renew-WindscribePort.ps1', 'Repair-Connection.ps1'
-$dataFiles = 'windscribe-session.dat', 'windscribe-port.txt', 'start.log', 'start.log.old',
+$dataFiles = 'qbittorrent-path.txt', 'windscribe-session.dat', 'windscribe-port.txt', 'start.log', 'start.log.old',
     'renew.log', 'renew.log.old', 'repair.log', 'repair.log.old', 'notifications.log', 'notifications.log.old'
 
 function Show-Message([string]$Text, [string]$Icon = 'Information', [string]$Buttons = 'OK') {
@@ -77,8 +77,14 @@ function Register-ProgramTask {
         -Description 'Repairs the qBittorrent connection after a VPN reconnect'
 }
 
+function Test-PortableAppsEdition([string]$QBittorrentPath) {
+    $appFolder = Split-Path (Split-Path $QBittorrentPath)
+    [bool]$appFolder -and (Test-Path -LiteralPath "$appFolder\AppInfo\Launcher")
+}
+
 function Assert-RequiredProgram {
-    if (-not (Test-Path -LiteralPath $config.QBittorrentPath)) { throw 'qBittorrent was not found. Install it, start it once and try again.' }
+    if (-not (Test-Path -LiteralPath $config.QBittorrentPath)) { throw 'qBittorrent was not found. Start it and run install.bat again.' }
+    if (Test-PortableAppsEdition $config.QBittorrentPath) { throw 'qBittorrent from PortableApps.com is not supported. Use the version from qbittorrent.org.' }
     if (-not (Test-Path -LiteralPath $config.ProfilePath)) { throw 'Start qBittorrent once, then try again.' }
     if (-not (Test-Path -LiteralPath $config.WindscribeCli)) { throw 'Windscribe was not found. Install it and try again.' }
 }
@@ -167,6 +173,7 @@ if (-not $isOnlyInstance) {
     exit
 }
 try {
+    if (-not $Uninstall) { Save-RunningQBittorrentPath $installDir }
     $config = Get-QbwConfig $installDir
     if ($Uninstall -and -not (Confirm-Uninstall)) { exit 1 }
     $result = if ($Uninstall) { Uninstall-Program } else { Install-Program }

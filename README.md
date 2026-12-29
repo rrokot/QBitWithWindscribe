@@ -20,7 +20,7 @@ In Inclusive mode, add qBittorrent to the list. Then its RSS and updates also go
 ## What you need
 
 - Windows 10 or 11
-- [qBittorrent](https://www.qbittorrent.org/), started at least once
+- [qBittorrent](https://www.qbittorrent.org/), started at least once. If yours is portable, start it before installing.
 - [Windscribe](https://windscribe.com/) with a paid Pro plan
 
 ## Installation
@@ -64,7 +64,7 @@ To remove: run `uninstall.bat`. qBittorrent and your torrents stay.
 ### Что нужно
 
 - Windows 10 или 11
-- [qBittorrent](https://www.qbittorrent.org/), запущенный хотя бы один раз
+- [qBittorrent](https://www.qbittorrent.org/), запущенный хотя бы один раз. Если он портативный, запустите его перед установкой.
 - [Windscribe](https://windscribe.com/) с платным тарифом Pro
 
 ### Установка

@@ -26,6 +26,8 @@ Only what the code, tests and file layout do not show. Keep it that way.
 - Started from PowerShell 7, 5.1 inherits a `PSModulePath` that breaks its built-in modules. The `.bat` files clear it.
 - `conhost.exe --headless` hides the console but loses the exit code, so tasks report failures through the log and a notification.
 - Both installers record their folder in the registry. The Windscribe key name is a fixed id from its open-source installer.
+- qBittorrent keeps its settings next to itself only if a `profile` folder is there; otherwise even an unpacked copy uses AppData.
+- The PortableApps.com edition moves its settings in and out of AppData through its own launcher, so starting its `qbittorrent.exe` directly would show an empty torrent list. Setup refuses it.
 - qBittorrent expects the Qt interface name, such as `iftype53_32769`, not the adapter name.
 - After a VPN reconnect qBittorrent can stay at zero DHT nodes until DHT is switched off and on.
 - Network event 10000 fires on every VPN reconnect, about ten times a day. The repair must stay silent when nothing is wrong and must not call the Windscribe API. Its task queues runs, because a stopped run could leave DHT off.
